@@ -1,0 +1,9 @@
+name: probe-macos15
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers && uname -m && screencapture -x /tmp/p.png; echo "cap=$?"; ls -l /tmp/p.png
