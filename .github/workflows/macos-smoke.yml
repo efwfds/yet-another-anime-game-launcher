@@ -1,0 +1,73 @@
+name: macos-smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure channel secrets and Neutralino runtime
+        run: ./configure.sh
+        env:
+          YAAGL_NEU_TAG: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stage hosts helper
+        run: bash scripts/update-hosts-helper-release.sh
+        env:
+          HELPER_RELEASE: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch pinned Sophon
+        run: ./build-sophon.sh
+        env:
+          SOPHON_ARCH: arm64
+
+      - name: Build launcher app
+        run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=arm64 node build-app.js
+
+      - name: Show app bundle
+        run: ls -la "release/arm64" && du -sh "release/arm64/Yaaglm CN.app"
+
+      - name: Launch and capture
+        run: |
+          set +e
+          APP="release/arm64/Yaaglm CN.app"
+          open -n "$APP"
+          sleep 35
+          echo "--- processes ---"
+          ps aux | grep -i "[Y]aaglm" | head -20
+          echo "--- app support ---"
+          ls -la "$HOME/Library/Application Support" | grep -i yaag || true
+          echo "--- windows ---"
+          osascript -e 'tell application "System Events" to get name of every process whose background only is false' 2>&1 | head -5
+          echo "--- capture ---"
+          screencapture -x "$PWD/shot-1.png"; echo "shot1 exit=$?"
+          sleep 10
+          screencapture -x "$PWD/shot-2.png"; echo "shot2 exit=$?"
+          ls -l shot-*.png 2>/dev/null
+          echo "--- crash reports ---"
+          ls -la "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | tail -5
+      - name: Upload shots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-shots
+          path: |
+            shot-*.png
+          if-no-files-found: warn
