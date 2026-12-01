@@ -31,11 +31,13 @@ jobs:
         run: ./build-sophon.sh
         env:
           SOPHON_ARCH: x64
+      - name: Raise wish-history deployment target for x64
+        run: sed -i '' 's/x86_64-apple-macos10\.15/x86_64-apple-macos10.15.4/' scripts/stage-wish-history.sh && grep -n "macos10" scripts/stage-wish-history.sh
       - name: Build launcher app
         run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=x64 node build-app.js
       - name: Preseed hosts section
         run: |
-          sudo tee -a /etc/hosts > /dev/null <<'EOF'
+          sudo tee -a /etc/hosts > /dev/null <<'HOSTS'
           # Added by Yaaglm
           # Warning: any content in this section will be overwritten
           0.0.0.0 uspider.yuanshen.com
@@ -51,24 +53,26 @@ jobs:
           0.0.0.0 overseauspider.yuanshen.com
           ::1 overseauspider.yuanshen.com
           # End of section
-          EOF
+          HOSTS
           tail -20 /etc/hosts
       - name: Launch and capture main UI
         run: |
           set +e
           open -n "release/x64/Yaaglm CN.app"
-          sleep 45
+          sleep 50
           pkill -f "osascript" && echo "dismissed auth prompt"
-          sleep 20
+          sleep 25
           screencapture -x ui-1.png
-          sleep 15
+          sleep 20
           screencapture -x ui-2.png
-          sleep 15
+          sleep 20
           screencapture -x ui-3.png
           echo "--- process ---"
           ps aux | grep -i "[Y]aaglm" | head -3
           echo "--- dialogs ---"
           ps aux | grep -iE "[o]sascript|[S]ecurityAgent" | head -3
+          echo "--- support dir ---"
+          ls -la "$HOME/Library/Application Support" | grep -i yaag || true
           ls -l ui-*.png
       - name: Upload shots
         if: always()
