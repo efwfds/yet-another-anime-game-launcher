@@ -1,0 +1,29 @@
+name: probe-gui
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Probe GUI session
+        run: |
+          echo "user=$(whoami)"
+          echo "--- launchctl managername ---"
+          launchctl managername || true
+          echo "--- WindowServer ---"
+          ps aux | grep -i "[W]indowServer" || echo "no WindowServer"
+          echo "--- displays ---"
+          system_profiler SPDisplaysDataType 2>/dev/null | head -30 || true
+          echo "--- screencapture ---"
+          screencapture -x /tmp/pre.png; echo "screencapture exit=$?"
+          ls -l /tmp/pre.png 2>/dev/null || true
+          echo "--- gui processes ---"
+          osascript -e 'tell application "System Events" to get name of every process whose background only is false' 2>&1 || true
+      - name: Upload probe shot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: /tmp/pre.png
+          if-no-files-found: warn
