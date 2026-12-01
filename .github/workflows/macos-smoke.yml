@@ -41,33 +41,30 @@ jobs:
       - name: Build launcher app
         run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=arm64 node build-app.js
 
-      - name: Show app bundle
-        run: ls -la "release/arm64" && du -sh "release/arm64/Yaaglm CN.app"
-
-      - name: Launch and capture
+      - name: Launch, dismiss auth prompt, capture UI
         run: |
           set +e
-          APP="release/arm64/Yaaglm CN.app"
-          open -n "$APP"
-          sleep 35
-          echo "--- processes ---"
-          ps aux | grep -i "[Y]aaglm" | head -20
-          echo "--- app support ---"
-          ls -la "$HOME/Library/Application Support" | grep -i yaag || true
-          echo "--- windows ---"
-          osascript -e 'tell application "System Events" to get name of every process whose background only is false' 2>&1 | head -5
-          echo "--- capture ---"
-          screencapture -x "$PWD/shot-1.png"; echo "shot1 exit=$?"
-          sleep 10
-          screencapture -x "$PWD/shot-2.png"; echo "shot2 exit=$?"
-          ls -l shot-*.png 2>/dev/null
-          echo "--- crash reports ---"
-          ls -la "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | tail -5
+          open -n "release/arm64/Yaaglm CN.app"
+          sleep 30
+          echo "--- before dismiss ---"
+          ps aux | grep -i "[o]sascript" | head -3
+          screencapture -x before.png
+          pkill -f "osascript" && echo "killed osascript"
+          sleep 30
+          echo "--- after dismiss ---"
+          ps aux | grep -i "[Y]aaglm" | head -5
+          screencapture -x after-1.png
+          sleep 12
+          screencapture -x after-2.png
+          echo "--- window list ---"
+          osascript -e 'tell application "System Events" to get name of windows of every process whose background only is false' 2>&1 | head -3
+          ls -l *.png
       - name: Upload shots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-shots
           path: |
-            shot-*.png
+            before.png
+            after-*.png
           if-no-files-found: warn
