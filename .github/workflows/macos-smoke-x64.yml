@@ -1,0 +1,79 @@
+name: macos-smoke-x64
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Configure channel secrets and Neutralino runtime
+        run: ./configure.sh
+        env:
+          YAAGL_NEU_TAG: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage hosts helper
+        run: bash scripts/update-hosts-helper-release.sh
+        env:
+          HELPER_RELEASE: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch pinned Sophon
+        run: ./build-sophon.sh
+        env:
+          SOPHON_ARCH: x64
+      - name: Build launcher app
+        run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=x64 node build-app.js
+      - name: Preseed hosts section
+        run: |
+          sudo tee -a /etc/hosts > /dev/null <<'EOF'
+          # Added by Yaaglm
+          # Warning: any content in this section will be overwritten
+          0.0.0.0 uspider.yuanshen.com
+          ::1 uspider.yuanshen.com
+          0.0.0.0 log-upload.mihoyo.com
+          ::1 log-upload.mihoyo.com
+          0.0.0.0 public-data-api.mihoyo.com
+          ::1 public-data-api.mihoyo.com
+          0.0.0.0 log-upload-os.hoyoverse.com
+          ::1 log-upload-os.hoyoverse.com
+          0.0.0.0 sg-public-data-api.hoyoverse.com
+          ::1 sg-public-data-api.hoyoverse.com
+          0.0.0.0 overseauspider.yuanshen.com
+          ::1 overseauspider.yuanshen.com
+          # End of section
+          EOF
+          tail -20 /etc/hosts
+      - name: Launch and capture main UI
+        run: |
+          set +e
+          open -n "release/x64/Yaaglm CN.app"
+          sleep 45
+          pkill -f "osascript" && echo "dismissed auth prompt"
+          sleep 20
+          screencapture -x ui-1.png
+          sleep 15
+          screencapture -x ui-2.png
+          sleep 15
+          screencapture -x ui-3.png
+          echo "--- process ---"
+          ps aux | grep -i "[Y]aaglm" | head -3
+          echo "--- dialogs ---"
+          ps aux | grep -iE "[o]sascript|[S]ecurityAgent" | head -3
+          ls -l ui-*.png
+      - name: Upload shots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x64-shots
+          path: ui-*.png
+          if-no-files-found: warn
