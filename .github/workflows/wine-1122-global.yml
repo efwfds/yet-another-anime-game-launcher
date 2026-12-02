@@ -35,7 +35,7 @@ jobs:
           SOPHON_ARCH: arm64
       - name: Build launcher app
         run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=arm64 node build-app.js
-      - name: Install Wine 11.22 as a launcher runtime
+      - name: Install Wine 11.22 into the launcher runtime directory
         run: |
           set -euo pipefail
           SUPPORT="$HOME/Library/Application Support/Yaaglm CN"
@@ -45,7 +45,6 @@ jobs:
           mkdir -p /tmp/wine1122-extract
           tar -xf /tmp/wine1122.tar.xz -C /tmp/wine1122-extract
           cp -R /tmp/wine1122-extract/wine/. "$SUPPORT/wines/wine-11-22-alpha-1-arm64/"
-          ls "$SUPPORT/wines/wine-11-22-alpha-1-arm64/bin/wine"
           "$SUPPORT/wines/wine-11-22-alpha-1-arm64/bin/wine" --version
           printf '%s' "wine-11-22-alpha-1-arm64" > "$SUPPORT/.storage/wine_tag.neustorage"
           printf '%s' "ready" > "$SUPPORT/.storage/wine_state.neustorage"
@@ -69,30 +68,32 @@ jobs:
           ::1 overseauspider.yuanshen.com
           # End of section
           HOSTS
-      - name: Launch with Wine 11.22 as global runtime
+      - name: Launch through the bundle launcher script
         run: |
           set +e
           APP="release/arm64/Yaaglm CN.app"
-          BIN="$APP/Contents/MacOS/Yaaglm"
-          "$BIN" --path="$APP/Contents/Resources" > /tmp/app.log 2>&1 &
-          sleep 50
+          "$APP/Contents/MacOS/parameterized" > /tmp/app.log 2>&1 &
+          sleep 60
           pkill -f osascript && echo "dismissed auth prompt"
-          sleep 25
-          screencapture -x wine-global-1.png
+          sleep 20
+          screencapture -x wine-global-2.png
+          echo "--- processes ---"
+          ps aux | grep -i "[Y]aaglm" | head -3
           echo "--- wine symlink ---"
           ls -l "$HOME/Library/Application Support/Yaaglm CN/wine" 2>&1
-          echo "--- wine tag ---"
-          cat "$HOME/Library/Application Support/Yaaglm CN/.storage/wine_tag.neustorage" 2>&1
-          echo "--- app log (wine lines) ---"
-          grep -i "wine" /tmp/app.log | head -30
-          echo "--- app log tail ---"
-          tail -30 /tmp/app.log
+          echo "--- wine tag/state ---"
+          cat "$HOME/Library/Application Support/Yaaglm CN/.storage/wine_tag.neustorage" 2>&1; echo
+          cat "$HOME/Library/Application Support/Yaaglm CN/.storage/wine_state.neustorage" 2>&1; echo
+          echo "--- app log wine lines ---"
+          grep -i "wine" /tmp/app.log | head -20
+          echo "--- launcher logs dir ---"
+          ls -la "$HOME/Library/Application Support/Yaaglm CN/logs" 2>&1 | tail -5
       - name: Upload shots and log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wine-1122-global
+          name: wine-1122-global-2
           path: |
-            wine-global-1.png
+            wine-global-2.png
             /tmp/app.log
           if-no-files-found: warn
