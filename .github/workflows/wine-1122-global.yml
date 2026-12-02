@@ -1,0 +1,97 @@
+name: wine-1122-global
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: System info
+        run: sw_vers && uname -m
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Configure channel secrets and Neutralino runtime
+        run: ./configure.sh
+        env:
+          YAAGL_NEU_TAG: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage hosts helper
+        run: bash scripts/update-hosts-helper-release.sh
+        env:
+          HELPER_RELEASE: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch pinned Sophon
+        run: ./build-sophon.sh
+        env:
+          SOPHON_ARCH: arm64
+      - name: Build launcher app
+        run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=arm64 node build-app.js
+      - name: Install Wine 11.22 as a launcher runtime
+        run: |
+          set -euo pipefail
+          SUPPORT="$HOME/Library/Application Support/Yaaglm CN"
+          mkdir -p "$SUPPORT/wines/wine-11-22-alpha-1-arm64" "$SUPPORT/.storage"
+          curl -fL -o /tmp/wine1122.tar.xz "https://github.com/yaagl/anime-game-wine/releases/download/wine-11-22-alpha1/wine-11.22-alpha-1-arm64.tar.xz"
+          echo "45480533a1b4bb7cbf6d1dc2ae05dee4546b2e655dd064b661621c3efd506ba1  /tmp/wine1122.tar.xz" | shasum -a 256 -c -
+          tar -xf /tmp/wine1122.tar.xz -C /tmp/wine1122-extract
+          cp -R /tmp/wine1122-extract/wine/. "$SUPPORT/wines/wine-11-22-alpha-1-arm64/"
+          ls "$SUPPORT/wines/wine-11-22-alpha-1-arm64/bin/wine"
+          "$SUPPORT/wines/wine-11-22-alpha-1-arm64/bin/wine" --version
+          printf '%s' "wine-11-22-alpha-1-arm64" > "$SUPPORT/.storage/wine_tag.neustorage"
+          printf '%s' "ready" > "$SUPPORT/.storage/wine_state.neustorage"
+          ls -la "$SUPPORT/.storage"
+      - name: Preseed hosts section
+        run: |
+          sudo tee -a /etc/hosts > /dev/null <<'HOSTS'
+          # Added by Yaaglm
+          # Warning: any content in this section will be overwritten
+          0.0.0.0 uspider.yuanshen.com
+          ::1 uspider.yuanshen.com
+          0.0.0.0 log-upload.mihoyo.com
+          ::1 log-upload.mihoyo.com
+          0.0.0.0 public-data-api.mihoyo.com
+          ::1 public-data-api.mihoyo.com
+          0.0.0.0 log-upload-os.hoyoverse.com
+          ::1 log-upload-os.hoyoverse.com
+          0.0.0.0 sg-public-data-api.hoyoverse.com
+          ::1 sg-public-data-api.hoyoverse.com
+          0.0.0.0 overseauspider.yuanshen.com
+          ::1 overseauspider.yuanshen.com
+          # End of section
+          HOSTS
+      - name: Launch with Wine 11.22 as global runtime
+        run: |
+          set +e
+          APP="release/arm64/Yaaglm CN.app"
+          BIN="$APP/Contents/MacOS/Yaaglm"
+          "$BIN" --path="$APP/Contents/Resources" > /tmp/app.log 2>&1 &
+          sleep 50
+          pkill -f osascript && echo "dismissed auth prompt"
+          sleep 25
+          screencapture -x wine-global-1.png
+          echo "--- wine symlink ---"
+          ls -l "$HOME/Library/Application Support/Yaaglm CN/wine" 2>&1
+          echo "--- wine tag ---"
+          cat "$HOME/Library/Application Support/Yaaglm CN/.storage/wine_tag.neustorage" 2>&1
+          echo "--- app log (wine lines) ---"
+          grep -i "wine" /tmp/app.log | head -30
+          echo "--- app log tail ---"
+          tail -30 /tmp/app.log
+      - name: Upload shots and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-1122-global
+          path: |
+            wine-global-1.png
+            /tmp/app.log
+          if-no-files-found: warn
