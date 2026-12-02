@@ -1,0 +1,41 @@
+name: verify-x64-unpatched
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  b:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: pnpm install --frozen-lockfile
+      - name: Configure
+        run: ./configure.sh
+        env:
+          YAAGL_NEU_TAG: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage hosts helper
+        run: bash scripts/update-hosts-helper-release.sh
+        env:
+          HELPER_RELEASE: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch pinned Sophon
+        run: ./build-sophon.sh
+        env:
+          SOPHON_ARCH: x64
+      - name: Build launcher app (unpatched)
+        run: |
+          echo "target line:"; grep -n "macos10" scripts/stage-wish-history.sh
+          set +e
+          YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=x64 node build-app.js > build.log 2>&1
+          code=$?
+          echo "build exit=$code"
+          grep -n "upToCount\|only available in macOS\|Command failed" build.log | head -20
+          tail -30 build.log
