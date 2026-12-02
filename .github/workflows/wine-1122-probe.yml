@@ -1,0 +1,28 @@
+name: wine-1122-probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: System info
+        run: sw_vers && uname -m && sysctl -n machdep.cpu.brand_string
+      - name: Download and verify Wine 11.22
+        run: |
+          set -x
+          curl -fL -o /tmp/wine.tar.xz "https://github.com/yaagl/anime-game-wine/releases/download/wine-11-22-alpha1/wine-11.22-alpha-1-arm64.tar.xz"
+          shasum -a 256 /tmp/wine.tar.xz
+          echo "expected 45480533a1b4bb7cbf6d1dc2ae05dee4546b2e655dd064b661621c3efd506ba1"
+          mkdir -p /tmp/wine1122 && tar -xf /tmp/wine.tar.xz -C /tmp/wine1122
+          ls /tmp/wine1122
+          find /tmp/wine1122 -maxdepth 3 -name "wine*" -type f | head -10
+      - name: Run wine --version
+        run: |
+          set +e
+          ROOT=$(find /tmp/wine1122 -maxdepth 2 -type d -name wine | head -1)
+          echo "root=$ROOT"
+          "$ROOT/bin/wine64" --version; echo "wine64 exit=$?"
+          "$ROOT/bin/wine" --version; echo "wine exit=$?"
+          file "$ROOT/bin/wine64" 2>/dev/null
+          otool -l "$ROOT/bin/wine64" 2>/dev/null | grep -A3 LC_BUILD_VERSION | head -12
