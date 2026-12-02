@@ -1,0 +1,49 @@
+name: verify-x64-patched
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  b:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: pnpm install --frozen-lockfile
+      - name: Configure
+        run: ./configure.sh
+        env:
+          YAAGL_NEU_TAG: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage hosts helper
+        run: bash scripts/update-hosts-helper-release.sh
+        env:
+          HELPER_RELEASE: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch pinned Sophon
+        run: ./build-sophon.sh
+        env:
+          SOPHON_ARCH: x64
+      - name: Raise x64 deployment target
+        run: |
+          sed -i '' 's/x86_64-apple-macos10\.15/x86_64-apple-macos10.15.4/' scripts/stage-wish-history.sh
+          grep -n "macos10" scripts/stage-wish-history.sh
+      - name: Build launcher app (patched)
+        run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=x64 node build-app.js
+      - name: Inspect min-version declarations
+        run: |
+          APP="release/x64/Yaaglm CN.app"
+          echo "--- Info.plist ---"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
+          echo "--- wish-history LC_BUILD_VERSION ---"
+          otool -l "$APP/Contents/Resources/sidecar/x64/wish-history" | grep -A5 LC_BUILD_VERSION
+          echo "--- sidecar list ---"
+          ls "$APP/Contents/Resources/sidecar/x64"
+          echo "--- bundle arch ---"
+          lipo -archs "$APP/Contents/MacOS/"* 2>/dev/null | head
