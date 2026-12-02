@@ -4,18 +4,26 @@ on:
 jobs:
   p:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Download Wine 11.22
         run: |
           curl -fL -o $HOME/wine.tar.xz "https://github.com/yaagl/anime-game-wine/releases/download/wine-11-22-alpha1/wine-11.22-alpha-1-arm64.tar.xz"
           mkdir -p $HOME/w && tar -xf $HOME/wine.tar.xz -C $HOME/w
-      - name: Initialize prefix
+          $HOME/w/wine/bin/wine --version
+      - name: Bootstrap prefix with watchdog
         run: |
           set +e
           export WINEPREFIX=$HOME/testprefix
-          $HOME/w/wine/bin/wine wineboot -u > $HOME/wineboot.log 2>&1
-          echo "wineboot exit=$?"
-          tail -20 $HOME/wineboot.log
-          ls $HOME/testprefix 2>&1 | head
-          $HOME/w/wine/bin/wine cmd /c ver 2>&1 | tail -3
+          export WINEDLLOVERRIDES="mscoree,mshtml="
+          export WINEDEBUG=-all
+          $HOME/w/wine/bin/wine wineboot -u > $HOME/wineboot.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 48); do sleep 5; kill -0 $pid 2>/dev/null || break; done
+          if kill -0 $pid 2>/dev/null; then echo "wineboot HUNG after 240s"; kill -9 $pid; else wait $pid; echo "wineboot exit=$?"; fi
+          echo "--- prefix ---"
+          ls $HOME/testprefix/drive_c 2>&1 | head
+          echo "--- wine cmd ---"
+          $HOME/w/wine/bin/wine cmd /c echo hello 2>&1 | tail -2
+          echo "--- log tail ---"
+          tail -15 $HOME/wineboot.log
