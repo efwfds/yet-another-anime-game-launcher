@@ -133,6 +133,9 @@ export async function createApp(bootPerformance?: BootPerformance) {
   );
   reportBootProgress("BOOT_CHECKING_WINE_ENVIRONMENT", 48);
   const prefixPath = resolve("./wineprefix");
+  await log(
+    `verify: wineReady=${wineStatus.wineReady} distro=${wineStatus.wineDistribution.id} prefix=${prefixPath}`
+  );
   const [wineInstalled, setWineInstalled] = createSignal(wineStatus.wineReady);
   const wine = await measure("wine-create", () =>
     createWine({ prefix: prefixPath, distro: wineStatus.wineDistribution })
