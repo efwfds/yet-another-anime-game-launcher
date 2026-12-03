@@ -27,6 +27,7 @@ import { ensureActiveWineCompatLink, isWineDistroInstalled } from "@wine/wine";
 import { readCustomWineEntries, findConfiguredWine } from "@wine/system-wine";
 import {
   checkWine,
+  describeWineHostIncompatibility,
   filterWineDistributionsForHost,
   getWineDistributions,
   isWineRuntimeReady,
@@ -84,7 +85,13 @@ describe("Wine distribution discovery and activation", () => {
   });
   it("advertises DX12 only for managed D3DMetal or recognized toolkit roots", async () => {
     vi.mocked(stats).mockResolvedValue({} as never);
-    vi.mocked(exec).mockResolvedValue({ stdOut: "4.0\n" } as never);
+    vi.mocked(exec).mockImplementation(async segments => {
+      const args = segments as string[];
+      if (args[0] === "/usr/bin/uname") return { stdOut: "arm64\n" } as never;
+      if (args[0] === "/usr/bin/sw_vers")
+        return { stdOut: "26.0.0\n" } as never;
+      return { stdOut: "4.0\n" } as never;
+    });
     vi.mocked(readCustomWineEntries).mockResolvedValue([
       { name: "Custom toolkit", binary: "/local/bin/wine64" },
       { name: "Plain Wine", binary: "/plain/bin/wine64" },
@@ -252,6 +259,32 @@ describe("Wine build availability by host", () => {
     );
   });
 
+  it("hides D3DMetal runtimes below their macOS minimum", () => {
+    const visible = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, {
+      architecture: "arm64",
+      macOSVersion: "15.6",
+    });
+    expect(visible.map(wine => wine.id)).not.toContain(
+      "wine-11.20-d3dmetal-gptk4.0b3-3"
+    );
+    expect(visible.map(wine => wine.id)).not.toContain(
+      "wine-11.17-d3dmetal-gptk4.0b2-10"
+    );
+  });
+
+  it("offers D3DMetal runtimes from macOS 26 on Apple silicon", () => {
+    const visible = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, {
+      architecture: "arm64",
+      macOSVersion: "26.0.0",
+    });
+    expect(visible.map(wine => wine.id)).toContain(
+      "wine-11.20-d3dmetal-gptk4.0b3-3"
+    );
+    expect(visible.map(wine => wine.id)).toContain(
+      "wine-11.17-d3dmetal-gptk4.0b2-10"
+    );
+  });
+
   it("hides ARM-only builds on an Intel Mac", () => {
     const visible = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, {
       architecture: "x64",
@@ -263,6 +296,37 @@ describe("Wine build availability by host", () => {
     expect(visible.map(wine => wine.id)).toContain(
       "11.0-1-crossover-signed-experimental"
     );
+  });
+
+  it("explains why a build cannot run on this Mac", () => {
+    const recommended = YAAGL_BUILTIN_WINE.find(wine => wine.id === defaultId);
+    expect(recommended).toBeDefined();
+    expect(
+      describeWineHostIncompatibility(recommended!, {
+        architecture: "x64",
+        macOSVersion: "14.6",
+      })
+    ).toBe("requires macOS 15.0.0 or later");
+    expect(
+      describeWineHostIncompatibility(recommended!, {
+        architecture: "arm64",
+        macOSVersion: "15.0.0",
+      })
+    ).toBeUndefined();
+    expect(
+      describeWineHostIncompatibility(wine1122!, {
+        architecture: "x64",
+        macOSVersion: "26.4.0",
+      })
+    ).toBe("requires Apple silicon");
+  });
+
+  it("has no compatible built-in Wine on Intel Macs below macOS 15", () => {
+    const visible = filterWineDistributionsForHost(YAAGL_BUILTIN_WINE, {
+      architecture: "x64",
+      macOSVersion: "14.6",
+    });
+    expect(visible).toEqual([]);
   });
 
   it("keeps every build visible when the host is unknown", () => {
