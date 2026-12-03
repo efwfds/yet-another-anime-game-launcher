@@ -47,6 +47,7 @@ function createHarness(installed = false) {
     configureWineEnvironmentProgram,
     removePrefix: vi.fn(async () => undefined),
     confirmPrefixReset: vi.fn(async () => false),
+    clearWineState: vi.fn(async () => undefined),
   };
   const service = createWineEnvironmentService({
     aria2: {} as never,
@@ -76,6 +77,7 @@ describe("wine environment service", () => {
       dependencies.removePrefix.mock.invocationCallOrder[0]
     );
     expect(dependencies.removePrefix).toHaveBeenCalledWith("/prefix");
+    expect(dependencies.clearWineState).toHaveBeenCalled();
     expect(setWineInstalled).toHaveBeenCalledWith(false);
   });
 
