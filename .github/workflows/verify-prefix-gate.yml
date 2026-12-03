@@ -1,0 +1,110 @@
+name: verify-prefix-gate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Configure channel secrets and Neutralino runtime
+        run: ./configure.sh
+        env:
+          YAAGL_NEU_TAG: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage hosts helper
+        run: bash scripts/update-hosts-helper-release.sh
+        env:
+          HELPER_RELEASE: latest
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch pinned Sophon
+        run: ./build-sophon.sh
+        env:
+          SOPHON_ARCH: x64
+      - name: Build launcher app
+        run: YAAGL_CHANNEL_CLIENT=mhycn YAAGL_BUILD_ARCH=x64 node build-app.js
+      - name: Preseed hosts section
+        run: |
+          sudo tee -a /etc/hosts > /dev/null <<'HOSTS'
+          # Added by Yaaglm
+          # Warning: any content in this section will be overwritten
+          0.0.0.0 uspider.yuanshen.com
+          ::1 uspider.yuanshen.com
+          0.0.0.0 log-upload.mihoyo.com
+          ::1 log-upload.mihoyo.com
+          0.0.0.0 public-data-api.mihoyo.com
+          ::1 public-data-api.mihoyo.com
+          0.0.0.0 log-upload-os.hoyoverse.com
+          ::1 log-upload-os.hoyoverse.com
+          0.0.0.0 sg-public-data-api.hoyoverse.com
+          ::1 sg-public-data-api.hoyoverse.com
+          0.0.0.0 overseauspider.yuanshen.com
+          ::1 overseauspider.yuanshen.com
+          # End of section
+          HOSTS
+      - name: Seed post-reset state (Wine ready, prefix missing)
+        run: |
+          set -euo pipefail
+          SUPPORT="$HOME/Library/Application Support/Yaaglm CN"
+          WINE_DIR="$SUPPORT/wines/11.0-1-crossover-signed-experimental"
+          mkdir -p "$WINE_DIR/bin" "$SUPPORT/.storage"
+          printf '#!/bin/sh\nexit 0\n' > "$WINE_DIR/bin/wine"
+          chmod +x "$WINE_DIR/bin/wine"
+          printf 'ready' > "$SUPPORT/.storage/wine_state.neustorage"
+          printf '11.0-1-crossover-signed-experimental' > "$SUPPORT/.storage/wine_tag.neustorage"
+          rm -rf "$SUPPORT/wineprefix"
+          echo "--- support dir ---"
+          ls -la "$SUPPORT"
+          echo "--- storage ---"
+          ls -la "$SUPPORT/.storage"
+          echo "wine_state=$(cat "$SUPPORT/.storage/wine_state.neustorage")"
+          echo "wine_tag=$(cat "$SUPPORT/.storage/wine_tag.neustorage")"
+          if [ -e "$SUPPORT/wineprefix" ]; then echo "prefix exists"; else echo "prefix absent (as after reset)"; fi
+      - name: Launch after reset (marker ready, prefix missing)
+        run: |
+          set +e
+          SUPPORT="$HOME/Library/Application Support/Yaaglm CN"
+          open -n "release/x64/Yaaglm CN.app"
+          sleep 50
+          pkill -f osascript >/dev/null 2>&1 && echo "dismissed auth prompt" || true
+          sleep 20
+          screencapture -x shot-reset.png
+          echo "--- verify log (reset) ---"
+          grep "verify: wineReady" "$SUPPORT/yaaglm.log" | tail -1
+          pkill -f "Yaaglm CN.app/Contents/MacOS/Yaaglm" || true
+          sleep 5
+      - name: Launch with an initialized prefix
+        run: |
+          set +e
+          SUPPORT="$HOME/Library/Application Support/Yaaglm CN"
+          mkdir -p "$SUPPORT/wineprefix"
+          printf 'WINE REGISTRY Version 2\n' > "$SUPPORT/wineprefix/system.reg"
+          open -n "release/x64/Yaaglm CN.app"
+          sleep 50
+          pkill -f osascript >/dev/null 2>&1 && echo "dismissed auth prompt" || true
+          sleep 20
+          screencapture -x shot-initialized.png
+          echo "--- verify log (initialized) ---"
+          grep "verify: wineReady" "$SUPPORT/yaaglm.log" | tail -1
+          pkill -f "Yaaglm CN.app/Contents/MacOS/Yaaglm" || true
+          sleep 5
+          cp "$SUPPORT/yaaglm.log" yaaglm-verify.log || true
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prefix-gate-evidence
+          path: |
+            shot-*.png
+            yaaglm-verify.log
+          if-no-files-found: warn
