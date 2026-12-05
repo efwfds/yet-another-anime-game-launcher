@@ -1,0 +1,32 @@
+name: Verify DXMT for Legacy Wine
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - verify/dxmt-legacy-wine
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-dxmt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dxmt-legacy-wine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare channel configuration
+        run: ./configure.sh --secrets-only
+      - name: Download the published DXMT archive and check it for legacy x86_64 Wine
+        run: pnpm vitest run test/wine/dxmt-legacy-wine.spec.ts --reporter=verbose
