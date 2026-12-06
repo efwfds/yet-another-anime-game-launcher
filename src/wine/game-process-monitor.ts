@@ -341,6 +341,7 @@ export function createGameProcessMonitor(
     let firstMissingAt: number | undefined;
     let missingWindow = 0;
     let firstMissingWindowAt: number | undefined;
+    let windowCloseStartedDuringSuspension = false;
     let lastPollAt = now();
     while (missing < missingSamples) {
       const pollStartedAt = now();
@@ -353,6 +354,15 @@ export function createGameProcessMonitor(
       if (resumedAfterSuspension) {
         await writeLog(
           `Game process monitoring resumed after ${Math.round(
+            sinceLastPollMs
+          )}ms: ${target}`
+        );
+      } else if (sinceLastPollMs >= 5_000) {
+        // Not long enough to call it a suspension, but a gap this large while
+        // the game runs means the page was throttled. Keep it in the log so a
+        // later "window never closed" report can be traced to App Nap.
+        await writeLog(
+          `Game process monitoring stalled for ${Math.round(
             sinceLastPollMs
           )}ms: ${target}`
         );
@@ -378,7 +388,9 @@ export function createGameProcessMonitor(
           firstMissingAt = undefined;
           const hasWindow = options.exitOnWindowClose
             ? await options.getWindowState?.(
-                resumedAfterSuspension ? { forceProbe: true } : undefined
+                resumedAfterSuspension || missingWindow > 0
+                  ? { forceProbe: true }
+                  : undefined
               )
             : undefined;
           if (hasWindow === true) {
@@ -386,25 +398,49 @@ export function createGameProcessMonitor(
             missingWindow = 0;
             firstMissingWindowAt = undefined;
           } else if (hasWindow === false && sawApplicationWindow) {
-            if (missingWindow === 0) firstMissingWindowAt = now();
+            if (missingWindow === 0) {
+              firstMissingWindowAt = now();
+              windowCloseStartedDuringSuspension = resumedAfterSuspension;
+            }
             missingWindow++;
             const missingFor = Math.max(
               0,
               now() - (firstMissingWindowAt ?? now())
             );
+            await writeLog(
+              `Game application window missing (${missingWindow}/` +
+                `${missingWindowSamples}, ${Math.round(missingFor)}ms, ` +
+                `resumed=${resumedAfterSuspension}): ${target}`
+            );
             if (
-              resumedAfterSuspension ||
-              (missingWindow >= missingWindowSamples &&
-                missingFor >= missingWindowGraceMs)
+              missingWindow >= missingWindowSamples &&
+              missingFor >= missingWindowGraceMs
             ) {
+              // One stale window list must never end a live game. The samples
+              // above can all come from the same failure (a suspended page, a
+              // sleeping display, or a Space that is still animating), so ask
+              // for a fresh probe before tearing the game down.
+              const confirmed = await options.getWindowState?.({
+                forceProbe: true,
+              });
+              if (confirmed === false) {
+                await writeLog(
+                  windowCloseStartedDuringSuspension
+                    ? `Game application window closed while monitoring was suspended: ${target}`
+                    : `Game application window closed while process remains: ${target}`
+                );
+                await options.onWindowClosed?.();
+                firstMissingAt = firstMissingWindowAt;
+                break;
+              }
               await writeLog(
-                resumedAfterSuspension
-                  ? `Game application window closed while monitoring was suspended: ${target}`
-                  : `Game application window closed while process remains: ${target}`
+                `Game application window close was not confirmed (${String(
+                  confirmed
+                )}): ${target}`
               );
-              await options.onWindowClosed?.();
-              firstMissingAt = firstMissingWindowAt;
-              break;
+              if (confirmed === true) sawApplicationWindow = true;
+              missingWindow = 0;
+              firstMissingWindowAt = undefined;
             }
           } else if (hasWindow == undefined) {
             missingWindow = 0;
