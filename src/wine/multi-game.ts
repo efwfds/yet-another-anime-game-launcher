@@ -33,6 +33,7 @@ import {
   type WineProcess,
 } from "./game-process-monitor";
 import { createNativeGameWindowState } from "./native-window-state";
+import { prefixNeedsRecreation } from "./prefix-architecture";
 import { migrateWineUserData, type WineUserDataDescriptor } from "./user-data";
 
 export const SHARED_WINE_TAG = "__shared__";
@@ -316,8 +317,19 @@ export async function createMultiGameWineFromRoot({
       logFile,
       options
     );
-  const waitUntilServerOff = async (_timeoutMs = 0) => {
-    await exec2([join(dirname(loaderBin), "wineserver"), "-w"], env());
+  const waitUntilServerOff = async (timeoutMs = 15_000) => {
+    if (await waitForWineServerExit({ timeoutMs })) return;
+    // A wrapper such as jadeite.exe can outlive the game executable and keep
+    // this prefix's wineserver alive forever. A plain `wineserver -w` then
+    // blocks the next launch before Wine can start. Clean the leftovers once
+    // the bounded wait expires instead of waiting indefinitely.
+    await log(
+      "Wine server did not exit in time; terminating stale Wine processes"
+    );
+    await killAll();
+    if (!(await waitForWineServerExit({ timeoutMs: 5_000 }))) {
+      throw new Error("Wine server did not exit after cleanup");
+    }
   };
   const waitForWineServerExit = async ({
     timeoutMs = 5_000,
@@ -620,6 +632,9 @@ export async function* prepareMultiGameGameWine({
   let wine: Wine;
   if (wineTag === SHARED_WINE_TAG) {
     wine = baseWine;
+    // Recreate a prefix the selected shared Wine cannot load before migrating
+    // into it, otherwise the migrated data would be wiped with the prefix.
+    await recreatePrefixForOtherArchitecture(wine);
     // Switching back to the global environment: push the game's data back so
     // the global prefix keeps the settings made with the per-game environment.
     if (migrate && descriptor && staleWine.prefix != baseWine.prefix) {
@@ -673,6 +688,28 @@ export async function* prepareMultiGameGameWine({
   return wine;
 }
 
+/**
+ * A prefix initialized by an AArch64 Wine cannot be updated by an x86_64 one
+ * (and the other way around): wineboot then fails to load kernel32 with
+ * c000007b, so the prefix has to be recreated before it can be initialized
+ * again. Returns true when the prefix was removed.
+ */
+async function recreatePrefixForOtherArchitecture(
+  wine: Wine
+): Promise<boolean> {
+  if (!(await fileOrDirExists(join(wine.prefix, "drive_c", "windows")))) {
+    return false;
+  }
+  if (!(await prefixNeedsRecreation(wine.prefix, wine.wineRoot))) {
+    return false;
+  }
+  await log(
+    "Wine prefix was created by a runtime of another architecture; recreating it"
+  );
+  await rmrf_dangerously(wine.prefix);
+  return true;
+}
+
 /** Initialize a brand-new prefix or update an existing one. */
 async function warmUpWinePrefix(
   wine: Wine,
@@ -680,9 +717,10 @@ async function warmUpWinePrefix(
     ReturnType<typeof createWinePrefixInitializationLog>
   >
 ) {
-  const initialized = await fileOrDirExists(
-    join(wine.prefix, "drive_c", "windows")
-  );
+  const recreated = await recreatePrefixForOtherArchitecture(wine);
+  const initialized =
+    !recreated &&
+    (await fileOrDirExists(join(wine.prefix, "drive_c", "windows")));
   await runInitializationStep("wineboot", logFile =>
     wine.exec2("wineboot", initialized ? ["-u"] : [], {}, logFile, {
       timeoutMs: 300_000,

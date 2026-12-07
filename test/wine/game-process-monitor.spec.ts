@@ -182,6 +182,30 @@ describe("Wine game process monitor", () => {
     ).resolves.toBe("started");
   });
 
+  it("stops startup and exit polling when the launch task aborts", async () => {
+    const controller = new AbortController();
+    const listProcesses = vi.fn(async () => {
+      controller.abort();
+      return [{ pid: "10", name: "Target.exe" }];
+    });
+    const sleep = vi.fn(async () => undefined);
+    const monitor = createGameProcessMonitor({
+      executable: "Target.exe",
+      listProcesses,
+      sleep,
+      log: async () => undefined,
+    });
+
+    await expect(
+      monitor.waitForStart({ signal: controller.signal, initialDelayMs: 0 })
+    ).resolves.toBe("unknown");
+    await expect(
+      monitor.waitForExit({ signal: controller.signal })
+    ).resolves.toBe("unknown");
+    expect(listProcesses).toHaveBeenCalledOnce();
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("waits for stable disappearance and ignores a one-sample gap", async () => {
     const samples = [
       [
@@ -363,6 +387,51 @@ describe("Wine game process monitor", () => {
       })
     ).resolves.toBe("exited");
     expect(onWindowClosed).toHaveBeenCalledOnce();
+  });
+
+  it("ends a residual process as soon as monitoring resumes after a suspension", async () => {
+    let now = 0;
+    let suspended = false;
+    let inExitWait = false;
+    const logs: string[] = [];
+    const onWindowClosed = vi.fn(async () => undefined);
+    const monitor = createGameProcessMonitor({
+      executable: "StarRail.exe",
+      listProcesses: async () => [{ pid: "10", name: "StarRail.exe" }],
+      exitOnWindowClose: true,
+      getWindowState: async () => (suspended ? false : true),
+      onWindowClosed,
+      now: () => now,
+      sleep: async milliseconds => {
+        if (inExitWait && !suspended) {
+          // Simulate the launcher page being App Napped for ten minutes while
+          // the fullscreen game covered it and the player closed its window.
+          suspended = true;
+          now += 600_000;
+          return;
+        }
+        now += milliseconds;
+      },
+      log: async message => {
+        logs.push(String(message));
+      },
+    });
+
+    await expect(
+      monitor.waitForStart({ initialDelayMs: 0, pollIntervalMs: 0 })
+    ).resolves.toBe("started");
+    inExitWait = true;
+    await expect(
+      monitor.waitForExit({ pollIntervalMs: 1_000, crashThresholdMs: 0 })
+    ).resolves.toBe("exited");
+
+    expect(onWindowClosed).toHaveBeenCalledOnce();
+    expect(logs.some(line => line.includes("monitoring resumed after"))).toBe(
+      true
+    );
+    expect(
+      logs.some(line => line.includes("while monitoring was suspended"))
+    ).toBe(true);
   });
 
   it("does not probe or kill a running game when window exit monitoring is off", async () => {

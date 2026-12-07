@@ -18,7 +18,9 @@ vi.mock("@platform/neutralino", () => ({
   writeFile: vi.fn(),
 }));
 vi.mock("@logging/logger", () => ({ warn: vi.fn() }));
-vi.mock("@platform/neutralino/path", () => ({ resolve: (p: string) => p }));
+vi.mock("@platform/neutralino/path", () => ({
+  resolve: vi.fn((p: string) => p),
+}));
 import { exec, forceMove, rmrf_dangerously } from "@runtime";
 import { warn } from "@logging/logger";
 import {
@@ -28,6 +30,7 @@ import {
   writeFile,
 } from "@platform/neutralino";
 import { getKeyOrDefault, setKey } from "@runtime/storage";
+import { resolve } from "@platform/neutralino/path";
 import {
   checkAndDownloadDXMT,
   checkAndDownloadDXVK,
@@ -41,9 +44,9 @@ import {
 import { DownloadCancelledError, DownloadFailedError } from "@download/control";
 const download = vi.fn();
 const checksum =
-  "fbc0721fb72ebafd2bad0dbdd3d13a52056fd10c4a9a699cee2689363823255b";
+  "40eaeb0c2e0f26aadd51cde0724e0bb7b590c05a6835509859464bc79438a5c0";
 const validFile = { size: 1, isFile: true, isDirectory: false };
-const build = "654f547ffab4e0c395ee368aad52bb4586b04576";
+const build = "0060b56d03e841f345dd6c261342b43a8cf8ad4a";
 const archive = `dxmt-${build}.zip`;
 const aria2 = { doStreamingDownload: download } as never;
 async function collect(program: AsyncGenerator<unknown>) {
@@ -73,7 +76,7 @@ describe("Wine runtime resource installation", () => {
       vi.mocked(getKeyOrDefault).mockResolvedValue(marker);
       await expect(isDXMTInstalled()).resolves.toBe(false);
     }
-    vi.mocked(getKeyOrDefault).mockResolvedValue("654f547");
+    vi.mocked(getKeyOrDefault).mockResolvedValue("0060b56");
     await expect(isDXMTInstalled()).resolves.toBe(true);
     for (const info of [
       { ...validFile, size: 0 },
@@ -166,6 +169,21 @@ describe("Wine runtime resource installation", () => {
       Math.max(...removalOrders)
     );
   });
+  it("resolves the Jadeite installer under the launcher data directory", async () => {
+    vi.mocked(resolve).mockImplementation((p: string) =>
+      p.startsWith("./") ? `/data/${p.slice(2)}` : p
+    );
+    try {
+      await collect(checkAndDownloadJadeite(aria2));
+      expect(download).toHaveBeenCalledWith(
+        expect.objectContaining({
+          absDst: "/data/jadeite/x86_64/archive.zip",
+        })
+      );
+    } finally {
+      vi.mocked(resolve).mockImplementation((p: string) => p);
+    }
+  });
   it("discards a Jadeite ZIP that cannot be extracted without saving the version", async () => {
     vi.mocked(exec).mockRejectedValueOnce(new Error("cannot unpack"));
     await expect(
@@ -219,7 +237,7 @@ describe("Wine runtime resource installation", () => {
   it("extracts DXMT and passes the per-game download key", async () => {
     await collect(checkAndDownloadDXMT(aria2, "game"));
     expect(download).toHaveBeenCalledWith({
-      uri: `https://github.com/yaagl/anime-game-wine/releases/download/dxmt-654f547/${archive}`,
+      uri: `https://github.com/efwfds/yaagl-dxmt/releases/download/dxmt-0060b56/${archive}`,
       absDst: `dxmt-staging/${archive}`,
       checksum: "sha-256=" + checksum,
       runtimeName: archive,
@@ -246,7 +264,7 @@ describe("Wine runtime resource installation", () => {
         `dxmt-staging/runtime/${architecture}-unix`
       );
     }
-    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "654f547");
+    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "0060b56");
     expect(rmrf_dangerously).toHaveBeenLastCalledWith("./dxmt-staging");
   });
   it("preserves the old DXMT runtime after extraction keeps failing", async () => {
@@ -268,7 +286,7 @@ describe("Wine runtime resource installation", () => {
       .mockResolvedValue({ stdOut: checksum } as never);
     await collect(checkAndDownloadDXMT(aria2));
     expect(download).toHaveBeenCalledTimes(2);
-    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "654f547");
+    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "0060b56");
   });
   it("restores the backup runtime and retries when swapping fails", async () => {
     vi.mocked(fileOrDirExists).mockResolvedValue(true);
@@ -420,7 +438,7 @@ describe("Wine runtime resource installation", () => {
   it.each([
     ["1.10.4-alpha.20230402", checkAndDownloadDXVK],
     ["4.1.0", checkAndDownloadJadeite],
-    ["654f547", checkAndDownloadDXMT],
+    ["0060b56", checkAndDownloadDXMT],
   ] as const)("skips an up-to-date runtime %s", async (version, install) => {
     vi.mocked(getKeyOrDefault).mockResolvedValue(version);
     await expect(collect(install(aria2))).resolves.toEqual([]);
@@ -481,23 +499,23 @@ describe("ARM64 Wine runtime selection", () => {
         `dxmt-staging/runtime/${architecture}-unix`
       );
     }
-    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "654f547");
+    expect(setKey).toHaveBeenCalledWith("installed_dxmt_version", "0060b56");
     expect(setKey).not.toHaveBeenCalledWith(
       "installed_dxmt_version",
-      "654f547-aarch64"
+      "0060b56-aarch64"
     );
   });
 
   it("does not download DXMT again after a game switches Wine architecture", async () => {
     await collect(checkAndDownloadDXMT(aria2));
     expect(download).toHaveBeenCalledTimes(1);
-    vi.mocked(getKeyOrDefault).mockResolvedValue("654f547");
+    vi.mocked(getKeyOrDefault).mockResolvedValue("0060b56");
     await expect(collect(checkAndDownloadDXMT(aria2))).resolves.toEqual([]);
     expect(download).toHaveBeenCalledTimes(1);
   });
 
   it("requires both DXMT architecture pairs before reporting the runtime ready", async () => {
-    vi.mocked(getKeyOrDefault).mockResolvedValue("654f547");
+    vi.mocked(getKeyOrDefault).mockResolvedValue("0060b56");
     await expect(isDXMTInstalled()).resolves.toBe(true);
     vi.mocked(stats).mockImplementation(async path => {
       if (path.endsWith("aarch64-unix/winemetal.so"))

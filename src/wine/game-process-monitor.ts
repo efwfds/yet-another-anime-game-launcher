@@ -18,6 +18,7 @@ export type GameProcessMonitor = {
     pollIntervalMs?: number;
     queryTimeoutMs?: number;
     initialDelayMs?: number;
+    signal?: AbortSignal;
   }) => Promise<GameProcessMonitorState>;
   waitForExit: (options?: {
     missingSamples?: number;
@@ -26,6 +27,8 @@ export type GameProcessMonitor = {
     queryTimeoutMs?: number;
     missingWindowSamples?: number;
     missingWindowGraceMs?: number;
+    suspendedResumeMs?: number;
+    signal?: AbortSignal;
   }) => Promise<GameProcessExitState>;
 };
 
@@ -34,7 +37,9 @@ export type GameProcessMonitorOptions = {
   listProcesses: () => Promise<WineProcess[]>;
   pinProcessIdsOnStart?: boolean;
   exitOnWindowClose?: boolean;
-  getWindowState?: () => Promise<boolean | undefined>;
+  getWindowState?: (query?: {
+    forceProbe?: boolean;
+  }) => Promise<boolean | undefined>;
   onWindowClosed?: () => Promise<unknown>;
   sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
@@ -238,25 +243,28 @@ export function createGameProcessMonitor(
     pollIntervalMs = 500,
     queryTimeoutMs = 10_000,
     initialDelayMs = 750,
+    signal,
   }: {
     timeoutMs?: number;
     pollIntervalMs?: number;
     queryTimeoutMs?: number;
     initialDelayMs?: number;
+    signal?: AbortSignal;
   } = {}) {
     const deadline = now() + timeoutMs;
     let unavailableSamples = 0;
     let seenSamples = 0;
     let previousStartPids = new Set<string>();
-    if (initialDelayMs > 0) {
+    if (initialDelayMs > 0 && !signal?.aborted) {
       await sleep(Math.min(initialDelayMs, Math.max(0, deadline - now())));
     }
-    while (now() <= deadline) {
+    while (now() <= deadline && !signal?.aborted) {
       try {
         const remainingMs = Math.max(1, deadline - now());
         const processes = await matchingProcesses(
           Math.min(queryTimeoutMs, remainingMs)
         );
+        if (signal?.aborted) break;
         if (processes.length > 0) {
           const currentPids = new Set(processes.map(process => process.pid));
           const continuingPids = processes
@@ -306,10 +314,10 @@ export function createGameProcessMonitor(
         );
         if (unavailableSamples >= 3) return "unknown" as const;
       }
-      if (now() >= deadline) break;
+      if (now() >= deadline || signal?.aborted) break;
       await sleep(Math.min(pollIntervalMs, Math.max(0, deadline - now())));
     }
-    return "timed-out" as const;
+    return signal?.aborted ? ("unknown" as const) : ("timed-out" as const);
   }
 
   async function waitForExit({
@@ -319,6 +327,8 @@ export function createGameProcessMonitor(
     queryTimeoutMs = 10_000,
     missingWindowSamples = 3,
     missingWindowGraceMs = 2_000,
+    suspendedResumeMs = 20_000,
+    signal,
   }: {
     missingSamples?: number;
     pollIntervalMs?: number;
@@ -326,6 +336,8 @@ export function createGameProcessMonitor(
     queryTimeoutMs?: number;
     missingWindowSamples?: number;
     missingWindowGraceMs?: number;
+    suspendedResumeMs?: number;
+    signal?: AbortSignal;
   } = {}) {
     if (options.pinProcessIdsOnStart && !startedProcessIds) {
       await writeLog(`Game process identity was not established: ${target}`);
@@ -336,9 +348,25 @@ export function createGameProcessMonitor(
     let firstMissingAt: number | undefined;
     let missingWindow = 0;
     let firstMissingWindowAt: number | undefined;
-    while (missing < missingSamples) {
+    let lastPollAt = now();
+    while (missing < missingSamples && !signal?.aborted) {
+      const pollStartedAt = now();
+      // macOS may suspend the launcher page (App Nap) while a fullscreen game
+      // covers it, freezing every timer for minutes. A gap that large means the
+      // window state we read now is authoritative, so an already closed window
+      // must end the process immediately instead of starting a new grace period.
+      const sinceLastPollMs = Math.max(0, pollStartedAt - lastPollAt);
+      const resumedAfterSuspension = sinceLastPollMs >= suspendedResumeMs;
+      if (resumedAfterSuspension) {
+        await writeLog(
+          `Game process monitoring resumed after ${Math.round(
+            sinceLastPollMs
+          )}ms: ${target}`
+        );
+      }
       try {
         const allProcesses = await matchingProcesses(queryTimeoutMs);
+        if (signal?.aborted) break;
         const pinnedIds = startedProcessIds;
         const processes = pinnedIds
           ? allProcesses.filter(process => pinnedIds.has(process.pid))
@@ -357,7 +385,9 @@ export function createGameProcessMonitor(
           missing = 0;
           firstMissingAt = undefined;
           const hasWindow = options.exitOnWindowClose
-            ? await options.getWindowState?.()
+            ? await options.getWindowState?.(
+                resumedAfterSuspension ? { forceProbe: true } : undefined
+              )
             : undefined;
           if (hasWindow === true) {
             sawApplicationWindow = true;
@@ -371,11 +401,14 @@ export function createGameProcessMonitor(
               now() - (firstMissingWindowAt ?? now())
             );
             if (
-              missingWindow >= missingWindowSamples &&
-              missingFor >= missingWindowGraceMs
+              resumedAfterSuspension ||
+              (missingWindow >= missingWindowSamples &&
+                missingFor >= missingWindowGraceMs)
             ) {
               await writeLog(
-                `Game application window closed while process remains: ${target}`
+                resumedAfterSuspension
+                  ? `Game application window closed while monitoring was suspended: ${target}`
+                  : `Game application window closed while process remains: ${target}`
               );
               await options.onWindowClosed?.();
               firstMissingAt = firstMissingWindowAt;
@@ -397,8 +430,12 @@ export function createGameProcessMonitor(
         // that the game process has disappeared.
         if (unavailable >= 3) return "unknown" as const;
       }
-      if (missing < missingSamples) await sleep(pollIntervalMs);
+      lastPollAt = now();
+      if (missing < missingSamples && !signal?.aborted) {
+        await sleep(pollIntervalMs);
+      }
     }
+    if (signal?.aborted) return "unknown" as const;
     const runningDurationMs =
       startedAt == undefined || firstMissingAt == undefined
         ? undefined
