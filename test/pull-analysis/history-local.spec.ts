@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { getGameUserDataFolder } from "@src/clients/game-data-paths";
 import { readDirectory, resolveSidecarPath } from "@platform/neutralino";
 import { exec2 } from "@runtime/command-runner";
 import { readGameHistory } from "../../src/pull-analysis/history-local";
 
 vi.mock("@src/clients/game-data-paths", () => ({
-  getGameUserDataFolder: () => "Company/Client",
+  getGameUserDataFolder: vi.fn(() => "Company/Client"),
 }));
 vi.mock("@platform/neutralino", () => ({
   readDirectory: vi.fn(),
@@ -44,6 +45,7 @@ it("passes only the configured local cache locations to the offline helper", asy
   expect(JSON.parse(stdIn ?? "")).toEqual({
     installCache: "/Game Files/Client_Data/webCaches",
     directories: ["/wine/drive_c/users/runner/AppData/LocalLow/Company/Client"],
+    game: "hk4e",
   });
 });
 
@@ -72,15 +74,52 @@ it("enables game authorization only for an explicit online read", async () => {
   expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toEqual({
     directories: [],
     fetchOnline: true,
+    game: "hk4e",
   });
 });
 
-it("streams complete progress events across split output chunks", async () => {
+it("scans both regional folders when reading HSR history", async () => {
+  vi.mocked(resolveSidecarPath).mockResolvedValue("/sidecar/wish-history");
+  vi.mocked(getGameUserDataFolder).mockImplementation(
+    (server: string) => `Company/${server}`
+  );
+  vi.mocked(readDirectory).mockResolvedValue([
+    { entry: "runner", type: "DIRECTORY" },
+  ]);
+  run.mockResolvedValue({
+    pid: 1,
+    stdErr: "",
+    exitCode: 0,
+    stdOut: JSON.stringify({ state: "no-history" }),
+  });
+
+  await readGameHistory(
+    "/Game Files",
+    "StarRail.exe",
+    "/wine",
+    false,
+    undefined,
+    "hkrpg"
+  );
+  expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toEqual({
+    installCache: "/Game Files/StarRail_Data/webCaches",
+    fetchOnline: false,
+    directories: [
+      "/wine/drive_c/users/runner/AppData/LocalLow/Company/hkrpg_cn",
+      "/wine/drive_c/users/runner/AppData/LocalLow/Company/hkrpg_global",
+    ],
+    game: "hkrpg",
+  });
+});
+
+it("streams complete progress events including collaboration pools", async () => {
   const progress = vi.fn();
   vi.mocked(resolveSidecarPath).mockResolvedValue("/sidecar/wish-history");
   run.mockImplementation(async (_, __, ___, ____, options) => {
     options?.onStdErr?.('log line\n{"phase":"online","pool":"301",');
-    options?.onStdErr?.('"pages":3,"records":60}\n{"phase":"cache"}\n');
+    options?.onStdErr?.(
+      '"pages":3,"records":60}\n{"phase":"online","pool":"21","pages":1,"records":5}\n{"phase":"cache"}\n'
+    );
     return {
       pid: 1,
       stdErr: "",
@@ -91,6 +130,7 @@ it("streams complete progress events across split output chunks", async () => {
   await readGameHistory(undefined, undefined, undefined, true, progress);
   expect(progress.mock.calls).toEqual([
     [{ phase: "online", pool: "301", pages: 3, records: 60 }],
+    [{ phase: "online", pool: "21", pages: 1, records: 5 }],
     [{ phase: "cache" }],
   ]);
   expect(JSON.parse(run.mock.calls[0][4]?.stdIn ?? "")).toHaveProperty(
