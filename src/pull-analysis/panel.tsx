@@ -10,12 +10,15 @@ import { AppModal, AppModalButton } from "@src/components/app-modal";
 import settingsIcon from "@src/assets/icons/settings.svg";
 import { chooseSavePath } from "@platform/macos/save-dialog";
 import { open, readFile, writeFile } from "@platform/neutralino";
-import { pullPoolTabs, uidTimezone, type PullGame } from "./games";
+import { pullPoolTabs, type PullGame } from "./games";
 import { PullDashboard, pullPoolLabel } from "./pull-dashboard";
 import { PullSettings } from "./pull-settings";
+import { BannerCountdown } from "./banner-countdown";
 import { pullAnalysisProgress, notifyPullAnalysis } from "./notifications";
-import { initialCatalog } from "./hk4e-catalog";
+import { initialCatalog, type CatalogItem } from "./hk4e-catalog";
+import { loadHk4eCatalog } from "./hk4e-catalog-refresh";
 import {
+  archiveFromHistoryReply,
   readGameHistory,
   type HistoryProgress,
   type HistoryReply,
@@ -85,11 +88,17 @@ export function PullAnalysisDialog(props: {
     label: string;
     detail?: string;
   }>();
-  const catalogItems = new Map(
-    initialCatalog.items.map(item => [item.id, item])
+  const [catalogItemsList, setCatalogItemsList] = createSignal<
+    readonly CatalogItem[]
+  >(initialCatalog.items);
+  const catalogItems = createMemo(
+    () => new Map(catalogItemsList().map(item => [item.id, item] as const))
   );
-  const catalogByName = new Map(
-    initialCatalog.items.map(item => [item.name, item.id])
+  const catalogByName = createMemo(
+    () => new Map(catalogItemsList().map(item => [item.name, item.id] as const))
+  );
+  const catalogByNameItems = createMemo(
+    () => new Map(catalogItemsList().map(item => [item.name, item] as const))
   );
   const [selectedUid, setSelectedUid] = createSignal("");
   const [poolType, setPoolType] = createSignal("");
@@ -162,6 +171,10 @@ export function PullAnalysisDialog(props: {
         if (opened) {
           setPoolType("");
           setVisiblePulls(50);
+          if (props.game === "hk4e")
+            void loadHk4eCatalog()
+              .then(items => setCatalogItemsList(items))
+              .catch(() => undefined);
         }
       }
     )
@@ -265,20 +278,7 @@ export function PullAnalysisDialog(props: {
   function archiveFromReply(
     reply: Extract<HistoryReply, { state: "ok" }>
   ): GachaArchive {
-    const accounts = reply.accounts.map(account => ({
-      uid: account.uid,
-      timezone: uidTimezone(account.uid),
-      lang: "zh-cn",
-      sources: ["game"] as ("file" | "game")[],
-      list: account.list.map(pull => ({
-        ...pull,
-        item_id: pull.item_id || catalogByName.get(pull.name ?? "") || "",
-      })),
-    }));
-    return parseUigf(
-      exportUigf({ [props.game]: accounts } as GachaArchive, true),
-      true
-    );
+    return archiveFromHistoryReply(props.game, reply, catalogByName());
   }
 
   async function readGame(mode: "online" | "cache") {
@@ -324,6 +324,10 @@ export function PullAnalysisDialog(props: {
                 )),
         });
         return;
+      }
+      if (props.game === "hk4e") {
+        const items = await loadHk4eCatalog();
+        setCatalogItemsList(items);
       }
       const incoming = archiveFromReply(reply);
       const count = reply.accounts.reduce(
@@ -665,6 +669,11 @@ export function PullAnalysisDialog(props: {
         maxWidth={1040}
       >
         <div class="pull-analysis-panel" style={panelTheme()}>
+          <BannerCountdown
+            game={props.game}
+            chinese={props.chinese}
+            opened={props.opened}
+          />
           <Show
             when={activeReport()}
             fallback={
@@ -720,7 +729,10 @@ export function PullAnalysisDialog(props: {
                 <PullDashboard
                   t={t}
                   game={props.game}
-                  catalog={props.game === "hk4e" ? catalogItems : undefined}
+                  catalog={props.game === "hk4e" ? catalogItems() : undefined}
+                  catalogByName={
+                    props.game === "hk4e" ? catalogByNameItems() : undefined
+                  }
                   accounts={accounts()}
                   account={report().account}
                   historyProgress={syncing() ? syncProgressText() : undefined}

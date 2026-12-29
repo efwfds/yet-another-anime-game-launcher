@@ -62,6 +62,7 @@ export type GameLoadedSettings = BaseLoadedSettings & {
     props: Pick<SettingsUIProps, "onGameInstallDirChange">
   ) => JSXElement;
   retina: SettingsComponent;
+  crossarch: SettingsComponent;
   vsync: SettingsComponent;
   dxmtRefreshRate: SettingsComponent;
   metalFxUpscale: AdvancedSettingsComponent;

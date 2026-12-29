@@ -119,6 +119,18 @@ describe("UIGF v4.2", () => {
     expect(parseUigf(exported)).toEqual(archive);
   });
 
+  it("accepts an unknown item ID only when reopened from the local game archive", () => {
+    const localPull = { ...pull, item_id: "", name: "未来角色" };
+    const document = {
+      info,
+      hk4e: [{ ...account, list: [localPull] }],
+    };
+    expect(
+      parseUigf(JSON.stringify(document), true).hk4e?.[0].list[0]
+    ).toMatchObject({ item_id: "", name: "未来角色" });
+    expect(() => parseUigf(JSON.stringify(document))).toThrow();
+  });
+
   it("imports HSR records that omit gacha_id", () => {
     const archive = parseUigf(
       JSON.stringify({
@@ -165,6 +177,15 @@ describe("UIGF v4.2", () => {
     expect(mergeGachaArchives(merged, incoming)).toEqual(merged);
     expect(original.hk4e?.[0].list).toEqual([pull]);
     expect(merged.nap?.[0].list).toHaveLength(1);
+  });
+
+  it("backfills an empty local item_id when incoming records have it", () => {
+    const legacy = { ...pull, item_id: "" };
+    const merged = mergeGachaArchives(
+      { hk4e: [{ ...account, list: [legacy] }] },
+      { hk4e: [{ ...account, list: [pull] }] }
+    );
+    expect(merged.hk4e?.[0].list[0].item_id).toBe(pull.item_id);
   });
 
   it("preserves the latest local update time per UID and omits it from exchange files", () => {

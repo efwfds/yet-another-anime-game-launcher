@@ -10,6 +10,7 @@ import {
 } from "../../modals/sophon-install-modal";
 import type { SophonInstallSelection } from "../../integrations/sophon-install-options";
 import { resolvePredownloadVisibility } from "../model/predownload-visibility";
+import { screenshotDirectoryPath } from "../model/screenshot-directory";
 import {
   createGlobalSettings,
   GAME_SETTINGS_WINE_TAB,
@@ -17,6 +18,7 @@ import {
 } from "@settings";
 import { createConfigStore } from "@config";
 import {
+  applyRecommendedCrossarch,
   applyRecommendedGameSettings,
   getRecommendedGameSettings,
 } from "@settings/recommended-settings";
@@ -155,6 +157,8 @@ import {
   type PullArchiveStatus,
 } from "@src/pull-analysis/panel";
 import { PullAnalysisButton } from "@src/pull-analysis/launch-tools";
+import { RosterButton } from "@src/roster-analysis/launch-tools";
+import { RosterDialog } from "@src/roster-analysis/roster-dialog";
 import { reportActionFailure } from "./action-failure";
 import { forceStopThenLaunch } from "./force-stop-launch";
 import type {
@@ -601,6 +605,7 @@ export async function createHypLauncher({
       );
     const pullGame = () => pullGameFor(selectedGame());
     const [pullsOpen, setPullsOpen] = createSignal(false);
+    const [rosterOpen, setRosterOpen] = createSignal(false);
     const [pullArchiveStatus, setPullArchiveStatus] =
       createSignal<PullArchiveStatus>("loading");
     const pullText = (zh: string, en: string) =>
@@ -1631,9 +1636,12 @@ export async function createHypLauncher({
 
     async function applyLaunchPreset(game: HypGame) {
       try {
-        await applyRecommendedGameSettings(
-          createConfigStore(game.storage),
+        const store = createConfigStore(game.storage);
+        await applyRecommendedGameSettings(store, game.clientId, game.config);
+        await applyRecommendedCrossarch(
+          store,
           game.clientId,
+          await getSelectedInstalledWine(game),
           game.config
         );
       } catch (error) {
@@ -1681,6 +1689,12 @@ export async function createHypLauncher({
                 await candidate.client.refreshRuntimeReady();
               }
             }
+            await applyRecommendedCrossarch(
+              createConfigStore(game.storage),
+              game.clientId,
+              recommendedWine,
+              game.config
+            );
           } catch (error) {
             if (
               isDownloadCancelledError(error) ||
@@ -2687,6 +2701,11 @@ export async function createHypLauncher({
                     setPullsOpen(true);
                   }}
                 />
+                <RosterButton
+                  disabled={libraryMounted() || downloadManagerOpen()}
+                  label={pullText("角色练度", "Character builds")}
+                  onClick={() => setRosterOpen(true)}
+                />
               </Show>
               <button
                 classList={{
@@ -2805,6 +2824,64 @@ export async function createHypLauncher({
                           >
                             {locale.get("SETTING_OPEN_GAME_INSTALL_DIR")}
                           </button>
+                          <Show
+                            when={
+                              screenshotDirectoryPath(
+                                selectedGame().clientId,
+                                selectedGame().client.installDir()
+                              ) !== undefined
+                            }
+                          >
+                            <button
+                              class="hyp-menu-item"
+                              onClick={() => {
+                                const path = screenshotDirectoryPath(
+                                  selectedGame().clientId,
+                                  selectedGame().client.installDir()
+                                );
+                                onClose();
+                                if (!path) return;
+                                void (async () => {
+                                  try {
+                                    if (!(await fileOrDirExists(path))) {
+                                      notificationService.show({
+                                        status: "info",
+                                        title:
+                                          locale.currentLanguage.startsWith(
+                                            "zh"
+                                          )
+                                            ? "截图文件夹"
+                                            : "Screenshots",
+                                        description:
+                                          locale.currentLanguage.startsWith(
+                                            "zh"
+                                          )
+                                            ? "还没有截图文件夹，在游戏内使用拍照功能后会自动生成。"
+                                            : "The screenshot folder doesn't exist yet. It appears after you take a photo in the game.",
+                                      });
+                                      return;
+                                    }
+                                    await exec2(
+                                      ["open", path],
+                                      {},
+                                      false,
+                                      "/dev/null"
+                                    );
+                                  } catch (error) {
+                                    void log(
+                                      `Open screenshot folder failed: ${String(
+                                        error
+                                      )}`
+                                    );
+                                  }
+                                })();
+                              }}
+                            >
+                              {locale.currentLanguage.startsWith("zh")
+                                ? "打开截图文件夹"
+                                : "Open Screenshots"}
+                            </button>
+                          </Show>
                           <button
                             class="hyp-menu-item"
                             disabled={
@@ -3285,6 +3362,23 @@ export async function createHypLauncher({
               }
               game={game()}
               title={selectedGame().title}
+              chinese={locale.currentLanguage.startsWith("zh")}
+              accent={themeHex()}
+              accentText={themeText()}
+            />
+          )}
+        </Show>
+
+        <Show when={pullGame()}>
+          {game => (
+            <RosterDialog
+              opened={rosterOpen()}
+              onClose={() => setRosterOpen(false)}
+              onOpenPulls={() => {
+                setRosterOpen(false);
+                setPullsOpen(true);
+              }}
+              game={game()}
               chinese={locale.currentLanguage.startsWith("zh")}
               accent={themeHex()}
               accentText={themeText()}

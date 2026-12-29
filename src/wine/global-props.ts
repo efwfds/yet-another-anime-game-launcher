@@ -3,7 +3,8 @@ import { getKeyOrDefault } from "@runtime/storage";
 /**
  * Wine input properties that live in launcher-wide settings instead of the
  * per-game configuration. They are read on every launch so switching games or
- * prefixes does not lose them.
+ * prefixes does not lose them. CrossArch is a per-game setting and is passed
+ * through `game.config` instead.
  */
 export type GlobalWineProps = {
   leftCmd: boolean;

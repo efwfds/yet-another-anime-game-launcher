@@ -14,6 +14,7 @@ import createMetalFxUpscale from "./controls/video/metal-fx-upscale";
 import createReShade from "./controls/video/reshade";
 import { createLeftCmdConfig } from "./controls/general/left-cmd";
 import { createGameControllerFixConfig } from "./controls/general/game-controller-fix";
+import { createCrossarchConfig } from "./controls/wine/crossarch";
 import { createAutoUpdateConfig } from "./controls/general/auto-update";
 import createLocaleConfig from "./controls/general/ui-locale";
 import createThemeColorConfig from "./controls/general/theme-color";
@@ -94,6 +95,8 @@ export type GameSettingsOptions = {
   metalFxDxmtOnly?: boolean;
   /** Render backend of the Wine selected for this client. */
   metalFxRenderBackend?: () => string | undefined;
+  /** Whether the effective Wine for this game supports CrossArch. */
+  crossarchWineSupported?: () => boolean;
   onWineEnabledChange?: (
     enabled: boolean,
     options: { migrate: boolean; overwrite?: boolean }
@@ -232,6 +235,12 @@ async function loadGameSettings(
     config,
     store: configStore,
   });
+  const [crossarch] = await createCrossarchConfig({
+    locale,
+    config,
+    store: configStore,
+    isWineSupported: () => options.crossarchWineSupported?.() ?? false,
+  });
 
   config.advancedEnable =
     (await configStore.read(configEntries.advancedEnable)) ?? false;
@@ -284,6 +293,7 @@ async function loadGameSettings(
     exitOnWindowClose,
     gameInstallDir: gameInstallDirConfig,
     retina,
+    crossarch,
     vsync,
     dxmtRefreshRate,
     metalFxUpscale,

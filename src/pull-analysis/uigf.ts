@@ -68,12 +68,15 @@ function parseTime(value: unknown): string {
   return value;
 }
 
-function parsePull(value: unknown, game: PullGame): Pull {
+function parsePull(value: unknown, game: PullGame, local = false): Pull {
   const fields = object(value);
   const pull: Pull = {
     id: digits(fields.id),
     gacha_type: digits(fields.gacha_type),
-    item_id: digits(fields.item_id),
+    item_id:
+      local && (fields.item_id === undefined || fields.item_id === "")
+        ? ""
+        : digits(fields.item_id),
     time: parseTime(fields.time),
   };
   for (const field of optionalPullFields) {
@@ -87,7 +90,7 @@ function parsePull(value: unknown, game: PullGame): Pull {
   return pull;
 }
 
-function parseAccount(value: unknown, game: PullGame): Account {
+function parseAccount(value: unknown, game: PullGame, local = false): Account {
   const { uid, timezone, lang, list } = object(value);
   if (
     typeof timezone !== "number" ||
@@ -102,7 +105,7 @@ function parseAccount(value: unknown, game: PullGame): Account {
     uid: parseUid(uid),
     timezone,
     ...(lang === undefined ? {} : { lang }),
-    list: list.map(pull => parsePull(pull, game)),
+    list: list.map(pull => parsePull(pull, game, local)),
   };
 }
 
@@ -135,7 +138,7 @@ export function parseUigf(text: string, local = false): GachaArchive {
     if (accounts === undefined) continue;
     if (!Array.isArray(accounts)) return invalid();
     archive[game] = accounts.map(value => {
-      const account = parseAccount(value, game);
+      const account = parseAccount(value, game, local);
       const { sources, updatedAt } = object(value);
       if (local && Array.isArray(sources)) {
         account.sources = sources.filter(
@@ -196,11 +199,13 @@ export function mergeGachaArchives(
       for (const entry of source.list) {
         const id = entry.id.replace(/^0+(?=\d)/, "");
         const existing = target.pulls.get(id);
-        target.pulls.set(id, {
+        const merged = {
           ...entry,
           time: convertTime(entry.time, source.timezone, target.timezone),
           ...existing,
-        });
+        };
+        if (!merged.item_id && entry.item_id) merged.item_id = entry.item_id;
+        target.pulls.set(id, merged);
       }
     }
     if (accounts.size) {

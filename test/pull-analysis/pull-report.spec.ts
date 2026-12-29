@@ -38,6 +38,23 @@ describe("pull report", () => {
     expect(missing.rank_type).toBeUndefined();
   });
 
+  it("resolves a catalog item and portrait source by name when item_id is missing", () => {
+    const missing = pull("2", "5", { item_id: "", name: "Named Five" });
+    const item = {
+      id: "10000143",
+      rank: "5",
+      name: "Named Five",
+      icon: "UI_AvatarIcon_NamedFive.png",
+    };
+    const report = createPullReport(
+      account([missing]),
+      "hk4e",
+      new Map(),
+      new Map([[item.name, item]])
+    );
+    expect(report.pools[0].rows[0].item).toEqual(item);
+  });
+
   it("keeps the chronology and draw distance between five-star cycles", () => {
     const record = account([
       pull("4", "5"),
@@ -224,6 +241,31 @@ describe("pull report", () => {
     expect(pool.rows[0].featured).toBe(true);
     expect(pool.rows[1].featured).toBe(true);
     expect(pool.nextGuaranteed).toBe(false);
+  });
+
+  it("passes account timezone when classifying hkrpg expanded off-banner characters", () => {
+    const record = {
+      ...account([
+        pull("1", "5", {
+          item_id: "1006",
+          name: "银狼",
+          gacha_type: "11",
+          uigf_gacha_type: "11",
+          time: "2026-04-21 16:59:59",
+        }),
+        pull("2", "5", {
+          item_id: "1006",
+          name: "银狼",
+          gacha_type: "11",
+          uigf_gacha_type: "11",
+          time: "2026-04-21 17:00:00",
+        }),
+      ]),
+      timezone: -5,
+    };
+    const [pool] = createPullReport(record, "hkrpg").pools;
+    expect(pool.rows.map(row => row.featured)).toEqual([true, false]);
+    expect(pool.nextGuaranteed).toBe(true);
   });
 
   it.each([
