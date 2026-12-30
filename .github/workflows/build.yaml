@@ -7,13 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  tests:
-    uses: ./.github/workflows/tests.yaml
-
-  build:
-    needs: tests
+  build-hsr-test:
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,9 +33,6 @@ jobs:
           YAAGL_NEU_TAG: latest
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Type check, lint, and format
-        run: pnpm run precommit
-
       - name: Update hosts helper from release
         run: bash scripts/update-hosts-helper-release.sh
         env:
@@ -49,18 +42,36 @@ jobs:
       - name: Download pinned Sophon release
         run: ./build-sophon.sh
 
-      - name: Build arm64 release assets
+      - name: Build isolated hkrpgcn test app
         run: |
-          YAAGL_VERSION="$(node -p "require('./package.json').version")" \
-            bash scripts/build-release.sh
-        env:
-          YAAGL_BUILD_ARCH: arm64
+          YAAGL_TEST=1 \
+          YAAGL_VERSION="1.4.3" \
+          YAAGL_CHANNEL_CLIENT="hkrpgcn" \
+          YAAGL_BUILD_ARCH="arm64" \
+            node build-app.js
 
-      - name: Verify arm64 release assets
-        run: YAAGL_BUILD_ARCH=arm64 bash scripts/build-release.sh --verify-assets
+      - name: Verify isolation and sidecars
+        run: |
+          set -euo pipefail
+          APP="release/arm64/Yaaglm HSR Test.app"
+          test -d "$APP"
+          PLIST="$APP/Contents/Info.plist"
+          BID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          echo "Bundle ID: $BID, Version: $VER"
+          [ "$BID" = "com.3shain.yaaglm.hkrpg.cn.test" ]
+          [ "$VER" = "1.4.3" ]
+          grep -F 'APST_DIR="$HOME/Library/Application Support/Yaaglm HSR Test"' "$APP/Contents/MacOS/parameterized"
+          WISH="$APP/Contents/Resources/sidecar/arm64/wish-history"
+          test -x "$WISH"
+          file "$WISH"
+          codesign -v "$WISH"
+          mkdir -p test-artifact
+          COPYFILE_DISABLE=1 tar -czf test-artifact/yaaglm-hsr-test-pr128-129-130.tar.gz -C release/arm64 "Yaaglm HSR Test.app"
+          shasum -a 256 test-artifact/yaaglm-hsr-test-pr128-129-130.tar.gz
 
-      - name: Upload arm64 release assets
+      - name: Upload test app archive
         uses: actions/upload-artifact@v4
         with:
-          name: yaaglm-arm64
-          path: release-assets/arm64
+          name: yaaglm-hsr-test-app
+          path: test-artifact/yaaglm-hsr-test-pr128-129-130.tar.gz

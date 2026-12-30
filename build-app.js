@@ -116,6 +116,7 @@ const { IconIcns } = require("@shockpkg/icon-encoder");
   if (process.env["YAAGL_TEST"]) {
     bundleId += ".test";
     appDistributionName += " Test";
+    appSupportDirectory = appDistributionName;
   }
   await fs.writeJSON(
     path.resolve(process.cwd(), "neutralino.config.json"),
