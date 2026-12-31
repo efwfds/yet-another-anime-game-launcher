@@ -541,4 +541,15 @@ export const de_DE: typeof zh_CN = {
     "Download fehlgeschlagen (Fehlercode {0}). Netzwerkverbindung oder GitHub-Beschleunigungseinstellungen prüfen und erneut versuchen.",
   DOWNLOAD_FAILED_NETWORK_HINT:
     "Download fehlgeschlagen. Netzwerkverbindung prüfen oder die GitHub-Beschleunigung in den Download-Einstellungen aktivieren/wechseln.",
+  SETTING_STAGING_CLEAN_LABEL: "Download-Restdateien bereinigen",
+  SETTING_STAGING_CLEAN_DESC:
+    "Entfernt übrig gebliebene .tmp- und .ariatmp-Temp-Ordner in den Spielverzeichnissen (unterbrochene Installationen oder Vorab-Downloads). Spieldateien bleiben unangetastet; noch benötigte Vorab-Downloads müssen erneut geladen werden.",
+  SETTING_STAGING_CLEAN_BUTTON: "Prüfen und bereinigen",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "{1} Temp-Ordner mit insgesamt ca. {0} gefunden. Jetzt bereinigen? Unfertige Installations- oder Vorab-Download-Caches werden mitentfernt.",
+  SETTING_STAGING_CLEAN_EMPTY: "Keine Temp-Restdateien gefunden.",
+  SETTING_STAGING_CLEAN_SUCCESS: "Ca. {0} an Temp-Dateien bereinigt.",
+  SETTING_STAGING_CLEAN_BUSY:
+    "Bitte warten, bis Downloads oder Aufgaben abgeschlossen sind.",
+  SETTING_STAGING_CLEAN_FAILED: "Bereinigung fehlgeschlagen: {0}",
 };

@@ -541,4 +541,15 @@ export const en: typeof zh_CN = {
     "Download failed (error code {0}). Check your network connection or GitHub acceleration settings, then try again.",
   DOWNLOAD_FAILED_NETWORK_HINT:
     "Download failed. Check your network connection or try enabling/changing GitHub acceleration in Download settings.",
+  SETTING_STAGING_CLEAN_LABEL: "Download leftovers cleanup",
+  SETTING_STAGING_CLEAN_DESC:
+    "Removes leftover .tmp and .ariatmp staging folders inside configured game folders (interrupted install or pre-download cache). Does not touch game body files; partial pre-downloads will need to be downloaded again if still needed.",
+  SETTING_STAGING_CLEAN_BUTTON: "Scan and clean up",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "Found {1} leftover staging folders using about {0}. Clean them up? Unfinished install or pre-download caches inside will be removed.",
+  SETTING_STAGING_CLEAN_EMPTY: "No leftover staging folders found.",
+  SETTING_STAGING_CLEAN_SUCCESS: "Cleaned up about {0} of staging files.",
+  SETTING_STAGING_CLEAN_BUSY:
+    "Please wait until downloads or launcher tasks finish before cleaning up.",
+  SETTING_STAGING_CLEAN_FAILED: "Cleanup failed: {0}",
 };

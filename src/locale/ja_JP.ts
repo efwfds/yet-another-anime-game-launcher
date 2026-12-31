@@ -530,4 +530,15 @@ export const ja_JP: typeof zh_CN = {
     "ダウンロードに失敗しました（エラーコード {0}）。ネットワーク接続または GitHub アクセラレーション設定を確認してから再試行してください。",
   DOWNLOAD_FAILED_NETWORK_HINT:
     "ダウンロードに失敗しました。ネットワーク接続を確認するか、ダウンロード設定で GitHub アクセラレーションを有効化・変更してください。",
+  SETTING_STAGING_CLEAN_LABEL: "ダウンロード残ファイルの整理",
+  SETTING_STAGING_CLEAN_DESC:
+    "各ゲームフォルダ内の .tmp / .ariatmp 一時フォルダ（中断されたインストールや事前ダウンロードの残り）を削除します。ゲーム本体ファイルには触れません。必要な事前ダウンロードは再ダウンロードが必要です。",
+  SETTING_STAGING_CLEAN_BUTTON: "スキャンして削除",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "{1} か所の一時フォルダ（合計約 {0}）が見つかりました。削除しますか？未完了のインストールや事前ダウンロードのキャッシュも削除されます。",
+  SETTING_STAGING_CLEAN_EMPTY: "削除できる一時残ファイルはありません。",
+  SETTING_STAGING_CLEAN_SUCCESS: "約 {0} の一時ファイルを削除しました。",
+  SETTING_STAGING_CLEAN_BUSY:
+    "ダウンロードまたはタスクの完了後に実行してください。",
+  SETTING_STAGING_CLEAN_FAILED: "削除に失敗しました：{0}",
 };

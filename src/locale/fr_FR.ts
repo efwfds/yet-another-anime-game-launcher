@@ -546,4 +546,16 @@ export const fr_FR: typeof zh_CN = {
     "Échec du téléchargement (code d'erreur {0}). Vérifiez la connexion réseau ou les paramètres d'accélération GitHub, puis réessayez.",
   DOWNLOAD_FAILED_NETWORK_HINT:
     "Échec du téléchargement. Vérifiez la connexion réseau ou essayez d'activer/modifier l'accélération GitHub dans les paramètres de téléchargement.",
+  SETTING_STAGING_CLEAN_LABEL: "Nettoyage des restes de téléchargement",
+  SETTING_STAGING_CLEAN_DESC:
+    "Supprime les dossiers temporaires .tmp et .ariatmp dans les dossiers de jeu (installations interrompues ou pré-téléchargements). Ne touche pas aux fichiers du jeu ; les pré-téléchargements partiels encore utiles devront être retéléchargés.",
+  SETTING_STAGING_CLEAN_BUTTON: "Analyser et nettoyer",
+  SETTING_STAGING_CLEAN_CONFIRM:
+    "{1} dossiers temporaires trouvés, soit environ {0}. Les nettoyer ? Les caches d'installation ou de pré-téléchargement inachevés seront également supprimés.",
+  SETTING_STAGING_CLEAN_EMPTY: "Aucun reste temporaire trouvé.",
+  SETTING_STAGING_CLEAN_SUCCESS:
+    "Environ {0} de fichiers temporaires nettoyés.",
+  SETTING_STAGING_CLEAN_BUSY:
+    "Veuillez attendre la fin des téléchargements ou des tâches en cours.",
+  SETTING_STAGING_CLEAN_FAILED: "Échec du nettoyage : {0}",
 };
